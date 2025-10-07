@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard - Chat Support</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f5f5f5;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .dashboard-container {
+            display: flex;
+            height: 100vh;
+        }
+
+        /* Sidebar - Danh sách conversations */
+        .sidebar {
+            width: 350px;
+            background: white;
+            border-right: 1px solid #e0e0e0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .sidebar-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+        }
+
+        .sidebar-header h2 {
+            font-size: 20px;
+            margin-bottom: 5px;
+        }
+
+        .sidebar-header .admin-info {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+
+        .search-box {
+            padding: 15px;
+            border-bottom: 1px solid #e0e0e0;
+        }
+
+        .search-box input {
+            width: 100%;
+            padding: 10px 15px;
+            border: 1px solid #ddd;
+            border-radius: 20px;
+            font-size: 14px;
+        }
+
+        .search-box input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .filter-tabs {
+            display: flex;
+            padding: 10px 15px;
+            gap: 10px;
+            border-bottom: 1px solid #e0e0e0;
+        }
+
+        .filter-tab {
+            padding: 8px 16px;
+            border: none;
+            background: #f5f5f5;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.3s;
+        }
+
+        .filter-tab.active {
+            background: #667eea;
+            color: white;
+        }
+
+        .conversations-list {
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        .conversation-item {
+            padding: 15px 20px;
+            border-bottom: 1px solid #f0f0f0;
+            cursor: pointer;
+            transition: background 0.2s;
+            position: relative;
+        }
+
+        .conversation-item:hover {
+            background: #f8f9fa;
+        }
+
+        .conversation-item.active {
+            background: #e8eaf6;
+            border-left: 4px solid #667eea;
+        }
+
+        .conversation-item .customer-name {
+            font-weight: 600;
+            font-size: 15px;
+            color: #333;
+            margin-bottom: 5px;
+        }
+
+        .conversation-item .last-message {
+            font-size: 13px;
+            color: #666;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin-bottom: 5px;
+        }
+
+        .conversation-item .meta {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12px;
+        }
+
+        .conversation-item .time {
+            color: #999;
+        }
+
+        .conversation-item .status-badge {
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .status-badge.pending {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+        .status-badge.active {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .status-badge.closed {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        .unread-count {
+            position: absolute;
+            top: 15px;
+            right: 20px;
+            background: #dc3545;
+            color: white;
+            border-radius: 50%;
+            width: 22px;
+            height: 22px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: bold;
+        }
+
+        /* Main Chat Area */
+        .chat-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: #f5f5f5;
+        }
+
+        .chat-header {
+            background: white;
+            padding: 20px 30px;
+            border-bottom: 1px solid #e0e0e0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .chat-header-left {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .customer-avatar {
+            width: 45px;
+            height: 45px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            font-size: 18px;
+        }
+
+        .customer-details h3 {
+            font-size: 18px;
+            color: #333;
+            margin-bottom: 3px;
+        }
+
+        .customer-details .status-text {
+            font-size: 13px;
+            color: #666;
+        }
+
+        .chat-actions button {
+            padding: 8px 16px;
+            margin-left: 10px;
+            border: 1px solid #ddd;
+            background: white;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.3s;
+        }
+
+        .chat-actions button:hover {
+            background: #f5f5f5;
+        }
+
+        .chat-actions button.close-btn {
+            background: #dc3545;
+            color: white;
+            border: none;
+        }
+
+        .chat-actions button.close-btn:hover {
+            background: #c82333;
+        }
+
+        .messages-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px 30px;
+            background: #f5f5f5;
+        }
+
+        .message {
+            margin-bottom: 20px;
+            display: flex;
+            flex-direction: column;
+            animation: fadeIn 0.3s;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .message.customer {
+            align-items: flex-start;
+        }
+
+        .message.admin {
+            align-items: flex-end;
+        }
+
+        .message.system {
+            align-items: center;
+        }
+
+        .message-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 5px;
+            font-size: 13px;
+            color: #666;
+        }
+
+        .message-content {
+            max-width: 60%;
+            padding: 12px 16px;
+            border-radius: 18px;
+            word-wrap: break-word;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+        }
+
+        .message.customer .message-content {
+            background: white;
+            color: #333;
+            border-bottom-left-radius: 4px;
+        }
+
+        .message.admin .message-content {
+            background: #667eea;
+            color: white;
+            border-bottom-right-radius: 4px;
+        }
+
+        .message.system .message-content {
+            background: #e9ecef;
+            color: #6c757d;
+            font-size: 13px;
+            font-style: italic;
+            padding: 8px 12px;
+            max-width: 80%;
+        }
+
+        .message-time {
+            font-size: 11px;
+            color: #999;
+            margin-top: 4px;
+        }
+
+        .input-container {
+            padding: 20px 30px;
+            background: white;
+            border-top: 1px solid #e0e0e0;
+        }
+
+        .input-wrapper {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .input-wrapper input {
+            flex: 1;
+            padding: 12px 20px;
+            border: 1px solid #ddd;
+            border-radius: 25px;
+            font-size: 14px;
+        }
+
+        .input-wrapper input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .input-wrapper button {
+            width: 50px;
+            height: 50px;
+            border: none;
+            background: #667eea;
+            color: white;
+            border-radius: 50%;
+            cursor: pointer;
+            font-size: 20px;
+            transition: all 0.3s;
+        }
+
+        .input-wrapper button:hover {
+            background: #5568d3;
+            transform: scale(1.05);
+        }
+
+        .input-wrapper button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: scale(1);
+        }
+
+        .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            color: #999;
+        }
+
+        .empty-state-icon {
+            font-size: 80px;
+            margin-bottom: 20px;
+        }
+
+        .empty-state h3 {
+            font-size: 20px;
+            margin-bottom: 10px;
+            color: #666;
+        }
+
+        .empty-state p {
+            font-size: 14px;
+        }
+
+        .typing-indicator {
+            padding: 10px 30px;
+            font-size: 13px;
+            color: #666;
+            font-style: italic;
+            background: white;
+            border-top: 1px solid #e0e0e0;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #999;
+        }
+
+        /* Scrollbar styling */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #888;
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard-container">
+        <!-- Sidebar - Danh sách conversations -->
+        <div class="sidebar">
+            <div class="sidebar-header">
+                <h2>💬 Admin Dashboard</h2>
+                <div class="admin-info">
+                    <span id="admin-name">Admin Support</span> • 
+                    <span id="connection-status">Đang kết nối...</span>
+                </div>
+            </div>
+
+            <div class="search-box">
+                <input type="text" id="search-input" placeholder="🔍 Tìm kiếm khách hàng...">
+            </div>
+
+            <div class="filter-tabs">
+                <button class="filter-tab active" data-filter="all">Tất cả</button>
+                <button class="filter-tab" data-filter="PENDING">Chờ</button>
+                <button class="filter-tab" data-filter="ACTIVE">Đang chat</button>
+                <button class="filter-tab" data-filter="CLOSED">Đã đóng</button>
+            </div>
+
+            <div class="conversations-list" id="conversations-list">
+                <div class="loading">Đang tải danh sách...</div>
+            </div>
+        </div>
+
+        <!-- Main Chat Area -->
+        <div class="chat-area">
+            <div id="empty-state" class="empty-state">
+                <div class="empty-state-icon">💬</div>
+                <h3>Chọn một cuộc trò chuyện</h3>
+                <p>Chọn khách hàng từ danh sách bên trái để bắt đầu chat</p>
+            </div>
+
+            <div id="chat-container" style="display: none; flex: 1; display: flex; flex-direction: column;">
+                <div class="chat-header">
+                    <div class="chat-header-left">
+                        <div class="customer-avatar" id="customer-avatar">K</div>
+                        <div class="customer-details">
+                            <h3 id="customer-name">Khách hàng</h3>
+                            <div class="status-text">
+                                <span id="conversation-status">Active</span> • 
+                                ID: <span id="conversation-id">-</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="chat-actions">
+                        <button onclick="refreshMessages()">🔄 Làm mới</button>
+                        <button class="close-btn" onclick="closeConversation()">Đóng chat</button>
+                    </div>
+                </div>
+
+                <div class="messages-container" id="messages-container">
+                    <!-- Messages will be displayed here -->
+                </div>
+
+                <div class="typing-indicator" id="typing-indicator" style="display: none;">
+                    Đang nhập...
+                </div>
+
+                <div class="input-container">
+                    <div class="input-wrapper">
+                        <input type="text" id="message-input" placeholder="Nhập tin nhắn..." disabled>
+                        <button id="send-button" onclick="sendMessage()" disabled>➤</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global variables
+        let stompClient = null;
+        let currentConversationId = null;
+        let currentCustomerId = null;
+        let adminName = 'Admin Support';
+        let allConversations = [];
+        let currentFilter = 'all';
+        let subscribedTopics = new Map();
+
+        // Initialize
+        window.onload = function() {
+            loadAllConversations();
+            setupEventListeners();
+            connectWebSocket();
+        };
+
+        // Setup event listeners
+        function setupEventListeners() {
+            // Search
+            document.getElementById('search-input').addEventListener('input', function(e) {
+                filterConversations(e.target.value);
+            });
+
+            // Filter tabs
+            document.querySelectorAll('.filter-tab').forEach(tab => {
+                tab.addEventListener('click', function() {
+                    document.querySelectorAll('.filter-tab').forEach(t => t.classList.remove('active'));
+                    this.classList.add('active');
+                    currentFilter = this.dataset.filter;
+                    filterConversations(document.getElementById('search-input').value);
+                });
+            });
+
+            // Enter to send
+            document.getElementById('message-input').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') {
+                    sendMessage();
+                }
+            });
+        }
+
+        // Load all conversations
+        async function loadAllConversations() {
+            try {
+                const response = await fetch('http://localhost:8080/api/chat/conversations/all');
+                
+                if (!response.ok) {
+                    // Fallback: Load from database view
+                    console.log('Using fallback method to load conversations');
+                    await loadConversationsFromMessages();
+                    return;
+                }
+
+                allConversations = await response.json();
+                displayConversations(allConversations);
+            } catch (error) {
+                console.error('Error loading conversations:', error);
+                await loadConversationsFromMessages();
+            }
+        }
+
+        // Fallback: Load conversations by checking messages
+        async function loadConversationsFromMessages() {
+            try {
+                // Try to get conversations 1-20
+                const conversations = [];
+                for (let i = 1; i <= 20; i++) {
+                    try {
+                        const response = await fetch(`http://localhost:8080/api/chat/conversation/${i}`);
+                        if (response.ok) {
+                            const conv = await response.json();
+                            conversations.push(conv);
+                        }
+                    } catch (e) {
+                        // Skip if not found
+                    }
+                }
+                allConversations = conversations;
+                displayConversations(allConversations);
+            } catch (error) {
+                console.error('Error in fallback method:', error);
+                document.getElementById('conversations-list').innerHTML = 
+                    '<div class="loading">Không thể tải danh sách. Vui lòng kiểm tra kết nối.</div>';
+            }
+        }
+
+        // Display conversations
+        function displayConversations(conversations) {
+            const listElement = document.getElementById('conversations-list');
+            
+            if (conversations.length === 0) {
+                listElement.innerHTML = '<div class="loading">Chưa có cuộc trò chuyện nào</div>';
+                return;
+            }
+
+            listElement.innerHTML = '';
+            conversations.forEach(conv => {
+                const item = createConversationItem(conv);
+                listElement.appendChild(item);
+            });
+        }
+
+        // Create conversation item
+        function createConversationItem(conversation) {
+            const div = document.createElement('div');
+            div.className = 'conversation-item';
+            div.dataset.conversationId = conversation.conversationId;
+            
+            const statusClass = conversation.status.toLowerCase();
+            const statusText = {
+                'PENDING': 'Chờ',
+                'ACTIVE': 'Đang chat',
+                'CLOSED': 'Đã đóng'
+            }[conversation.status] || conversation.status;
+
+            const timeAgo = formatTimeAgo(conversation.updatedAt || conversation.createdAt);
+
+            div.innerHTML = `
+                <div class="customer-name">👤 ${conversation.customerId}</div>
+                <div class="last-message">Conversation #${conversation.conversationId}</div>
+                <div class="meta">
+                    <span class="time">${timeAgo}</span>
+                    <span class="status-badge ${statusClass}">${statusText}</span>
+                </div>
+            `;
+
+            div.onclick = () => selectConversation(conversation);
+            return div;
+        }
+
+        // Format time ago
+        function formatTimeAgo(dateString) {
+            if (!dateString) return 'Vừa xong';
+            
+            const date = new Date(dateString);
+            const now = new Date();
+            const diff = Math.floor((now - date) / 1000); // seconds
+
+            if (diff < 60) return 'Vừa xong';
+            if (diff < 3600) return Math.floor(diff / 60) + ' phút trước';
+            if (diff < 86400) return Math.floor(diff / 3600) + ' giờ trước';
+            return Math.floor(diff / 86400) + ' ngày trước';
+        }
+
+        // Filter conversations
+        function filterConversations(searchText) {
+            let filtered = allConversations;
+
+            // Filter by status
+            if (currentFilter !== 'all') {
+                filtered = filtered.filter(c => c.status === currentFilter);
+            }
+
+            // Filter by search text
+            if (searchText) {
+                filtered = filtered.filter(c => 
+                    c.customerId.toLowerCase().includes(searchText.toLowerCase()) ||
+                    c.conversationId.toString().includes(searchText)
+                );
+            }
+
+            displayConversations(filtered);
+        }
+
+        // Select conversation
+        async function selectConversation(conversation) {
+            currentConversationId = conversation.conversationId;
+            currentCustomerId = conversation.customerId;
+
+            // Update UI
+            document.querySelectorAll('.conversation-item').forEach(item => {
+                item.classList.remove('active');
+            });
+            document.querySelector(`[data-conversation-id="${conversation.conversationId}"]`)?.classList.add('active');
+
+            // Show chat container
+            document.getElementById('empty-state').style.display = 'none';
+            document.getElementById('chat-container').style.display = 'flex';
+
+            // Update header
+            document.getElementById('customer-name').textContent = conversation.customerId;
+            document.getElementById('customer-avatar').textContent = conversation.customerId.charAt(0).toUpperCase();
+            document.getElementById('conversation-id').textContent = conversation.conversationId;
+            document.getElementById('conversation-status').textContent = conversation.status;
+
+            // Enable input
+            document.getElementById('message-input').disabled = false;
+            document.getElementById('send-button').disabled = false;
+
+            // Load messages
+            await loadMessages(conversation.conversationId);
+
+            // Subscribe to this conversation
+            subscribeToConversation(conversation.conversationId);
+        }
+
+        // Load messages
+        async function loadMessages(conversationId) {
+            try {
+                const response = await fetch(`http://localhost:8080/api/chat/messages/${conversationId}`);
+                const messages = await response.json();
+
+                const container = document.getElementById('messages-container');
+                container.innerHTML = '';
+
+                messages.forEach(message => {
+                    displayMessage({
+                        senderName: message.senderName,
+                        senderType: message.senderType,
+                        content: message.content,
+                        sentAt: message.sentAt
+                    }, false);
+                });
+
+                scrollToBottom();
+            } catch (error) {
+                console.error('Error loading messages:', error);
+            }
+        }
+
+        // Connect WebSocket
+        function connectWebSocket() {
+            const socket = new SockJS('http://localhost:8080/ws-chat');
+            stompClient = Stomp.over(socket);
+
+            stompClient.connect({}, function(frame) {
+                console.log('WebSocket Connected:', frame);
+                document.getElementById('connection-status').textContent = '🟢 Đã kết nối';
+            }, function(error) {
+                console.error('WebSocket error:', error);
+                document.getElementById('connection-status').textContent = '🔴 Lỗi kết nối';
+            });
+        }
+
+        // Subscribe to conversation
+        function subscribeToConversation(conversationId) {
+            // Unsubscribe from previous
+            subscribedTopics.forEach((subscription, topic) => {
+                subscription.unsubscribe();
+            });
+            subscribedTopics.clear();
+
+            if (stompClient && stompClient.connected) {
+                const subscription = stompClient.subscribe(`/topic/conversation/${conversationId}`, function(message) {
+                    const chatMessage = JSON.parse(message.body);
+                    if (currentConversationId === conversationId) {
+                        displayMessage(chatMessage, true);
+                    }
+                });
+                subscribedTopics.set(conversationId, subscription);
+            }
+        }
+
+        // Send message
+        function sendMessage() {
+            const input = document.getElementById('message-input');
+            const content = input.value.trim();
+
+            if (content && stompClient && stompClient.connected && currentConversationId) {
+                const chatMessage = {
+                    conversationId: currentConversationId.toString(),
+                    senderName: adminName,
+                    content: content,
+                    senderType: 'ADMIN'
+                };
+
+                stompClient.send("/app/chat.sendMessage", {}, JSON.stringify(chatMessage));
+                input.value = '';
+            }
+        }
+
+        // Display message
+        function displayMessage(message, shouldScroll) {
+            const container = document.getElementById('messages-container');
+
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${message.senderType.toLowerCase()}`;
+
+            const headerDiv = document.createElement('div');
+            headerDiv.className = 'message-header';
+            headerDiv.textContent = message.senderName;
+
+            const contentDiv = document.createElement('div');
+            contentDiv.className = 'message-content';
+            contentDiv.textContent = message.content;
+
+            const timeDiv = document.createElement('div');
+            timeDiv.className = 'message-time';
+            timeDiv.textContent = message.sentAt ? 
+                new Date(message.sentAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) :
+                new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+
+            if (message.senderType !== 'SYSTEM') {
+                messageDiv.appendChild(headerDiv);
+            }
+            messageDiv.appendChild(contentDiv);
+            messageDiv.appendChild(timeDiv);
+
+            container.appendChild(messageDiv);
+
+            if (shouldScroll) {
+                scrollToBottom();
+            }
+        }
+
+        // Scroll to bottom
+        function scrollToBottom() {
+            const container = document.getElementById('messages-container');
+            container.scrollTop = container.scrollHeight;
+        }
+
+        // Refresh messages
+        function refreshMessages() {
+            if (currentConversationId) {
+                loadMessages(currentConversationId);
+            }
+        }
+
+        // Close conversation
+        async function closeConversation() {
+            if (!currentConversationId) return;
+
+            if (confirm('Bạn có chắc muốn đóng cuộc trò chuyện này?')) {
+                try {
+                    const response = await fetch(`http://localhost:8080/api/chat/conversation/${currentConversationId}/status`, {
+                        method: 'PUT',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({ status: 'CLOSED' })
+                    });
+
+                    if (response.ok) {
+                        alert('Đã đóng cuộc trò chuyện');
+                        loadAllConversations();
+                        
+                        // Clear chat
+                        document.getElementById('empty-state').style.display = 'flex';
+                        document.getElementById('chat-container').style.display = 'none';
+                        currentConversationId = null;
+                    }
+                } catch (error) {
+                    console.error('Error closing conversation:', error);
+                    alert('Lỗi khi đóng cuộc trò chuyện');
+                }
+            }
+        }
+
+        // Auto refresh conversations every 30 seconds
+        setInterval(() => {
+            loadAllConversations();
+        }, 30000);
+    </script>
+</body>
+</html>

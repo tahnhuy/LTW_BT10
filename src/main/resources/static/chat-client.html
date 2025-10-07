@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chat Hỗ Trợ Khách Hàng</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .chat-container {
+            width: 90%;
+            max-width: 600px;
+            height: 80vh;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .chat-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .chat-header h1 {
+            font-size: 24px;
+            margin-bottom: 5px;
+        }
+
+        .chat-header .status {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+
+        .connection-form {
+            padding: 20px;
+            background: #f8f9fa;
+            border-bottom: 1px solid #dee2e6;
+        }
+
+        .connection-form input {
+            width: calc(100% - 120px);
+            padding: 10px;
+            border: 1px solid #ced4da;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+
+        .connection-form button {
+            width: 110px;
+            padding: 10px;
+            margin-left: 10px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .connection-form button:hover {
+            background: #5568d3;
+        }
+
+        .connection-form button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        .messages-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            background: #f8f9fa;
+        }
+
+        .message {
+            margin-bottom: 15px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .message.customer {
+            align-items: flex-end;
+        }
+
+        .message.admin {
+            align-items: flex-start;
+        }
+
+        .message.system {
+            align-items: center;
+        }
+
+        .message-content {
+            max-width: 70%;
+            padding: 12px 16px;
+            border-radius: 18px;
+            word-wrap: break-word;
+        }
+
+        .message.customer .message-content {
+            background: #667eea;
+            color: white;
+            border-bottom-right-radius: 4px;
+        }
+
+        .message.admin .message-content {
+            background: white;
+            color: #333;
+            border-bottom-left-radius: 4px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+        }
+
+        .message.system .message-content {
+            background: #e9ecef;
+            color: #6c757d;
+            font-size: 13px;
+            font-style: italic;
+            padding: 8px 12px;
+        }
+
+        .message-sender {
+            font-size: 12px;
+            color: #6c757d;
+            margin-bottom: 4px;
+            padding: 0 5px;
+        }
+
+        .message-time {
+            font-size: 11px;
+            color: #adb5bd;
+            margin-top: 4px;
+            padding: 0 5px;
+        }
+
+        .input-container {
+            padding: 20px;
+            background: white;
+            border-top: 1px solid #dee2e6;
+            display: flex;
+            gap: 10px;
+        }
+
+        .input-container input {
+            flex: 1;
+            padding: 12px;
+            border: 1px solid #ced4da;
+            border-radius: 25px;
+            font-size: 14px;
+        }
+
+        .input-container input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .input-container button {
+            width: 100px;
+            padding: 12px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .input-container button:hover {
+            background: #5568d3;
+        }
+
+        .input-container button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        .typing-indicator {
+            padding: 10px 20px;
+            font-size: 13px;
+            color: #6c757d;
+            font-style: italic;
+            background: #f8f9fa;
+            border-top: 1px solid #dee2e6;
+        }
+
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <div class="chat-header">
+            <h1>💬 Chat Hỗ Trợ Khách Hàng</h1>
+            <div class="status" id="connection-status">Chưa kết nối</div>
+        </div>
+
+        <div class="connection-form" id="connection-form">
+            <input type="text" id="customer-id" placeholder="Nhập Customer ID (vd: customer001)">
+            <input type="text" id="customer-name" placeholder="Nhập tên của bạn">
+            <button onclick="startChat()">Kết nối</button>
+        </div>
+
+        <div class="messages-container" id="messages-container">
+            <!-- Messages will be displayed here -->
+        </div>
+
+        <div class="typing-indicator hidden" id="typing-indicator">
+            Đang nhập...
+        </div>
+
+        <div class="input-container">
+            <input type="text" id="message-input" placeholder="Nhập tin nhắn..." disabled>
+            <button onclick="sendMessage()" id="send-button" disabled>Gửi</button>
+        </div>
+    </div>
+
+    <script>
+        let stompClient = null;
+        let conversationId = null;
+        let customerId = null;
+        let customerName = null;
+        let typingTimeout = null;
+
+        // Bắt đầu chat
+        async function startChat() {
+            customerId = document.getElementById('customer-id').value.trim();
+            customerName = document.getElementById('customer-name').value.trim();
+
+            if (!customerId || !customerName) {
+                alert('Vui lòng nhập đầy đủ thông tin!');
+                return;
+            }
+
+            try {
+                updateStatus('Đang kết nối...');
+
+                // Bước 1: Lấy hoặc tạo conversation
+                const response = await fetch(`http://localhost:8080/api/chat/start/${customerId}`);
+                if (!response.ok) {
+                    throw new Error('Không thể kết nối đến server');
+                }
+
+                const conversation = await response.json();
+                conversationId = conversation.conversationId;
+
+                console.log('Conversation ID:', conversationId);
+
+                // Bước 2: Tải lịch sử tin nhắn
+                await loadMessageHistory();
+
+                // Bước 3: Kết nối WebSocket
+                connectWebSocket();
+
+                // Ẩn form kết nối
+                document.getElementById('connection-form').classList.add('hidden');
+
+            } catch (error) {
+                console.error('Error starting chat:', error);
+                alert('Lỗi kết nối: ' + error.message);
+                updateStatus('Lỗi kết nối');
+            }
+        }
+
+        // Tải lịch sử tin nhắn
+        async function loadMessageHistory() {
+            try {
+                const response = await fetch(`http://localhost:8080/api/chat/messages/${conversationId}`);
+                const messages = await response.json();
+
+                messages.forEach(message => {
+                    displayMessage({
+                        senderName: message.senderName,
+                        senderType: message.senderType,
+                        content: message.content
+                    }, false);
+                });
+
+                scrollToBottom();
+            } catch (error) {
+                console.error('Error loading message history:', error);
+            }
+        }
+
+        // Kết nối WebSocket
+        function connectWebSocket() {
+            const socket = new SockJS('http://localhost:8080/ws-chat');
+            stompClient = Stomp.over(socket);
+
+            stompClient.connect({}, function(frame) {
+                console.log('Connected: ' + frame);
+                updateStatus('Đã kết nối');
+
+                // Subscribe để nhận tin nhắn
+                stompClient.subscribe(`/topic/conversation/${conversationId}`, function(message) {
+                    const chatMessage = JSON.parse(message.body);
+                    displayMessage(chatMessage, true);
+                });
+
+                // Subscribe typing indicator
+                stompClient.subscribe(`/topic/conversation/${conversationId}/typing`, function(message) {
+                    const chatMessage = JSON.parse(message.body);
+                    if (chatMessage.senderName !== customerName) {
+                        showTypingIndicator(chatMessage.senderName);
+                    }
+                });
+
+                // Thông báo tham gia
+                stompClient.send("/app/chat.addUser", {}, JSON.stringify({
+                    conversationId: conversationId.toString(),
+                    senderName: customerName,
+                    senderType: 'CUSTOMER'
+                }));
+
+                // Enable input
+                document.getElementById('message-input').disabled = false;
+                document.getElementById('send-button').disabled = false;
+                document.getElementById('message-input').focus();
+
+            }, function(error) {
+                console.error('WebSocket error:', error);
+                updateStatus('Lỗi kết nối WebSocket');
+                alert('Không thể kết nối WebSocket. Vui lòng thử lại!');
+            });
+        }
+
+        // Gửi tin nhắn
+        function sendMessage() {
+            const input = document.getElementById('message-input');
+            const content = input.value.trim();
+
+            if (content && stompClient && stompClient.connected) {
+                const chatMessage = {
+                    conversationId: conversationId.toString(),
+                    senderName: customerName,
+                    content: content,
+                    senderType: 'CUSTOMER'
+                };
+
+                stompClient.send("/app/chat.sendMessage", {}, JSON.stringify(chatMessage));
+                input.value = '';
+            }
+        }
+
+        // Hiển thị tin nhắn
+        function displayMessage(message, shouldScroll) {
+            const messagesContainer = document.getElementById('messages-container');
+
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${message.senderType.toLowerCase()}`;
+
+            const senderDiv = document.createElement('div');
+            senderDiv.className = 'message-sender';
+            senderDiv.textContent = message.senderName;
+
+            const contentDiv = document.createElement('div');
+            contentDiv.className = 'message-content';
+            contentDiv.textContent = message.content;
+
+            const timeDiv = document.createElement('div');
+            timeDiv.className = 'message-time';
+            timeDiv.textContent = new Date().toLocaleTimeString('vi-VN', { 
+                hour: '2-digit', 
+                minute: '2-digit' 
+            });
+
+            if (message.senderType !== 'SYSTEM') {
+                messageDiv.appendChild(senderDiv);
+            }
+            messageDiv.appendChild(contentDiv);
+            messageDiv.appendChild(timeDiv);
+
+            messagesContainer.appendChild(messageDiv);
+
+            if (shouldScroll) {
+                scrollToBottom();
+            }
+        }
+
+        // Hiển thị typing indicator
+        function showTypingIndicator(senderName) {
+            const indicator = document.getElementById('typing-indicator');
+            indicator.textContent = `${senderName} đang nhập...`;
+            indicator.classList.remove('hidden');
+
+            clearTimeout(typingTimeout);
+            typingTimeout = setTimeout(() => {
+                indicator.classList.add('hidden');
+            }, 3000);
+        }
+
+        // Gửi typing indicator
+        function sendTypingIndicator() {
+            if (stompClient && stompClient.connected) {
+                stompClient.send("/app/chat.typing", {}, JSON.stringify({
+                    conversationId: conversationId.toString(),
+                    senderName: customerName,
+                    senderType: 'CUSTOMER'
+                }));
+            }
+        }
+
+        // Cập nhật trạng thái kết nối
+        function updateStatus(status) {
+            document.getElementById('connection-status').textContent = status;
+        }
+
+        // Scroll to bottom
+        function scrollToBottom() {
+            const container = document.getElementById('messages-container');
+            container.scrollTop = container.scrollHeight;
+        }
+
+        // Event listeners
+        document.getElementById('message-input').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            } else {
+                sendTypingIndicator();
+            }
+        });
+
+        document.getElementById('customer-id').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                document.getElementById('customer-name').focus();
+            }
+        });
+
+        document.getElementById('customer-name').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                startChat();
+            }
+        });
+
+        // Disconnect on page unload
+        window.addEventListener('beforeunload', function() {
+            if (stompClient && stompClient.connected) {
+                stompClient.disconnect();
+            }
+        });
+    </script>
+</body>
+</html>
